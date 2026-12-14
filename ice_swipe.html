@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>アイスの評価実験</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none;
+    font-family: -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif; background: #f5f5f7; color: #222; }
+  .screen { display: none; height: 100%; padding: 20px; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+  .screen.active { display: flex; }
+  h1 { font-size: 22px; margin: 0 0 16px; }
+  p { line-height: 1.7; margin: 8px 0; }
+  button.primary { margin-top: 20px; padding: 14px 36px; font-size: 18px; border: none; border-radius: 12px; background: #2f6fed; color: #fff; }
+  input[type=text] { font-size: 18px; padding: 10px; width: 80%; max-width: 280px; border: 1px solid #bbb; border-radius: 8px; text-align: center; }
+  .map { display: flex; flex-direction: column; gap: 12px; margin: 16px 0; font-size: 20px; font-weight: bold; }
+  .map div { padding: 12px 24px; border-radius: 12px; background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.15); }
+
+  /* swipe screen */
+  #swipe { justify-content: space-between; touch-action: none; }
+  .hint { font-size: 20px; font-weight: bold; padding: 8px 20px; border-radius: 10px; background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.15); }
+  #stage { flex: 1; width: 100%; display: flex; align-items: center; justify-content: center; position: relative; }
+  #card { width: min(78vw, 340px); aspect-ratio: 1/1; border-radius: 20px; background: #ddd; overflow: hidden;
+    box-shadow: 0 4px 16px rgba(0,0,0,.25); touch-action: none; user-select: none; -webkit-user-select: none; }
+  #card img { width: 100%; height: 100%; object-fit: cover; pointer-events: none; display: block; }
+  #card .ph { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; font-size: 20px; color: #555; }
+  #progress { font-size: 14px; color: #777; margin-bottom: 4px; }
+
+  /* rating screen */
+  #rating img { width: 120px; height: 120px; object-fit: cover; border-radius: 14px; margin-bottom: 12px; }
+  #rating .ph { width: 120px; height: 120px; border-radius: 14px; background: #ddd; display: flex; align-items: center; justify-content: center; margin-bottom: 12px; font-size: 14px; }
+  #scale { width: 100%; max-width: 360px; display: flex; flex-direction: column; gap: 10px; margin-top: 12px; }
+  #scale button { padding: 14px; font-size: 18px; border: 1px solid #ccc; border-radius: 12px; background: #fff; }
+  #scale button:active { background: #dbe6ff; }
+</style>
+</head>
+<body>
+
+<!-- 開始 -->
+<div class="screen active" id="start">
+  <h1>アイスの評価実験</h1>
+  <p>参加者ID(または名前)を入力してください</p>
+  <input type="text" id="pid" autocomplete="off">
+  <button class="primary" id="startBtn">はじめる</button>
+</div>
+
+<!-- ブロック説明 -->
+<div class="screen" id="intro">
+  <h1 id="introTitle"></h1>
+  <p>画面にアイスの画像が表示されます。<br>画像を<b>上下にスワイプ</b>して分類してください。</p>
+  <div class="map" id="introMap"></div>
+  <p>すべてのアイスをスワイプし終えたあとに、<br>それぞれのアイスを「どのくらい食べたいか」<br>6段階で答えてもらいます。</p>
+  <button class="primary" id="introBtn">スタート</button>
+</div>
+
+<!-- 評価パート説明 -->
+<div class="screen" id="ratingIntro">
+  <h1>スワイプ終了</h1>
+  <p>ここからは、先ほどスワイプしたアイスを<br>1つずつ表示します。<br>それぞれ<b>どのくらい食べたいか</b>を<br>6段階で答えてください。</p>
+  <button class="primary" id="ratingIntroBtn">評価をはじめる</button>
+</div>
+
+<!-- スワイプ -->
+<div class="screen" id="swipe">
+  <div>
+    <div id="progress"></div>
+    <div class="hint" id="hintUp"></div>
+  </div>
+  <div id="stage"><div id="card"></div></div>
+  <div class="hint" id="hintDown"></div>
+</div>
+
+<!-- 評価 -->
+<div class="screen" id="rating">
+  <div id="ratingProg" style="font-size:14px;color:#777;margin-bottom:8px"></div>
+  <div id="ratingImg"></div>
+  <p><b>このアイスをどのくらい食べたいですか?</b></p>
+  <div id="scale"></div>
+</div>
+
+<!-- 終了 -->
+<div class="screen" id="end">
+  <h1>終了です。ご協力ありがとうございました</h1>
+  <p id="endMsg"></p>
+  <button class="primary" id="dlBtn">結果CSVを保存</button>
+</div>
+
+<script>
+// ===================== 設定 =====================
+const CONFIG = {
+  // 画像ファイル(同じフォルダの images/ に配置)
+  images: [
+    'images/A01.jpg',
+    'images/A02.jpg',
+    'images/A03.jpg',
+    'images/A04.jpg',
+    'images/A05.jpg',
+    'images/A06.jpg',
+    'images/A07.jpg',
+    'images/A08.jpg',
+    'images/A09.jpg',
+    'images/A10.jpg',
+    'images/A11.jpg',
+    'images/A12.jpg',
+    'images/B01.jpg',
+    'images/B02.jpg',
+    'images/B03.jpg',
+    'images/B04.jpg',
+    'images/B05.jpg',
+    'images/B06.jpg',
+    'images/B07.jpg',
+    'images/B08.jpg'
+  ],
+  // 練習用画像(記録しない)。不要なら空配列のまま
+  practiceImages: [],
+  // Google Apps Script などの送信先URL。空なら送信せずCSV保存のみ
+  endpoint: '',
+  swipeThreshold: 60,   // px
+  // 食べたい度を聞く順番: 'random' = ランダム / 'byDirection' = 上スワイプ群→下スワイプ群の順
+  ratingOrder: 'random',
+};
+
+// 条件A: 上=好き / 下=嫌い    条件B: 上=嫌い / 下=好き(1人1条件。URLの ?cond=A / ?cond=B で指定)
+const MAPPINGS = {
+  A: { up: '好き', down: '嫌い' },
+  B: { up: '嫌い', down: '好き' },
+};
+const SCALE = [
+  { v: 6, label: '絶対食べたい' },
+  { v: 5, label: '食べたい' },
+  { v: 4, label: 'すこし食べたい' },
+  { v: 3, label: 'あまり食べたくない' },
+  { v: 2, label: '食べたくない' },
+  { v: 1, label: '絶対食べたくない' },
+];
+
+// ===================== ユーティリティ =====================
+const $ = id => document.getElementById(id);
+const show = id => { document.querySelectorAll('.screen').forEach(s => s.classList.remove('active')); $(id).classList.add('active'); };
+const shuffle = arr => { const a = [...arr]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+const wait = ms => new Promise(r => setTimeout(r, ms));
+
+function makeImg(src, cls) {
+  const wrap = document.createElement('div');
+  const img = new Image();
+  img.src = src; img.draggable = false;
+  img.onerror = () => { wrap.innerHTML = ''; const ph = document.createElement('div'); ph.className = 'ph'; ph.textContent = src.split('/').pop(); wrap.appendChild(ph); };
+  wrap.appendChild(img);
+  return wrap;
+}
+
+// ===================== 状態 =====================
+const rows = [];
+let participant = '';
+let condition = '';   // 'A' or 'B'(URLの ?cond= で固定)
+
+// ===================== スワイプ待ち =====================
+function waitSwipe() {
+  return new Promise(resolve => {
+    const card = $('card');
+    let startX = 0, startY = 0, dragging = false, t0 = performance.now();
+    const finish = dir => {
+      cleanup();
+      const rt = Math.round(performance.now() - t0);
+      card.style.transition = 'transform .2s, opacity .2s';
+      card.style.transform = `translateY(${dir === 'up' ? -400 : 400}px)`;
+      card.style.opacity = 0;
+      setTimeout(() => resolve({ dir, rt }), 200);
+    };
+    const down = e => { dragging = true; startX = e.clientX; startY = e.clientY; card.setPointerCapture?.(e.pointerId); card.style.transition = 'none'; };
+    const move = e => { if (!dragging) return; card.style.transform = `translateY(${e.clientY - startY}px)`; };
+    const up = e => {
+      if (!dragging) return; dragging = false;
+      const dx = e.clientX - startX, dy = e.clientY - startY;
+      if (Math.abs(dy) > CONFIG.swipeThreshold && Math.abs(dy) > Math.abs(dx)) finish(dy < 0 ? 'up' : 'down');
+      else { card.style.transition = 'transform .15s'; card.style.transform = ''; }
+    };
+    const key = e => { if (e.key === 'ArrowUp') finish('up'); if (e.key === 'ArrowDown') finish('down'); };
+    function cleanup() {
+      card.removeEventListener('pointerdown', down); card.removeEventListener('pointermove', move);
+      card.removeEventListener('pointerup', up); card.removeEventListener('pointercancel', up);
+      document.removeEventListener('keydown', key);
+    }
+    card.addEventListener('pointerdown', down); card.addEventListener('pointermove', move);
+    card.addEventListener('pointerup', up); card.addEventListener('pointercancel', up);
+    document.addEventListener('keydown', key);
+    t0 = performance.now();
+  });
+}
+
+// ===================== 評価待ち =====================
+function waitRating(src, progText) {
+  return new Promise(resolve => {
+    $('ratingProg').textContent = progText || '';
+    $('ratingImg').innerHTML = '';
+    const im = makeImg(src); im.firstChild.style.cssText = 'width:200px;height:200px;object-fit:cover;border-radius:14px;margin-bottom:12px';
+    $('ratingImg').appendChild(im);
+    const box = $('scale'); box.innerHTML = '';
+    const t0 = performance.now();
+    SCALE.forEach(s => {
+      const b = document.createElement('button');
+      b.textContent = s.label;
+      b.onclick = () => resolve({ value: s.v, label: s.label, rt: Math.round(performance.now() - t0) });
+      box.appendChild(b);
+    });
+    show('rating');
+  });
+}
+
+// ===================== ブロック実行 =====================
+async function runTrials(images, cond, record) {
+  const map = MAPPINGS[cond];
+  const list = shuffle(images);
+  const swiped = [];
+  // ---- フェーズ1: スワイプのみ ----
+  for (let i = 0; i < list.length; i++) {
+    const src = list[i];
+    // カード準備
+    const card = $('card');
+    card.style.transition = 'none'; card.style.transform = ''; card.style.opacity = 1;
+    card.innerHTML = ''; card.appendChild(makeImg(src)); card.firstChild.style.cssText = 'width:100%;height:100%';
+    $('hintUp').textContent = `↑ ${map.up}`;
+    $('hintDown').textContent = `↓ ${map.down}`;
+    $('progress').textContent = `${record ? '' : '練習 '}${i + 1} / ${list.length}`;
+    show('swipe');
+    await wait(50);
+
+    const sw = await waitSwipe();
+    swiped.push({ src, trial: i + 1, dir: sw.dir, meaning: map[sw.dir], rt: sw.rt });
+  }
+
+  // ---- フェーズ2: 食べたい度の評価 ----
+  show('ratingIntro');
+  await new Promise(r => $('ratingIntroBtn').onclick = r);
+  const rlist = CONFIG.ratingOrder === 'byDirection'
+    ? [...shuffle(swiped.filter(s => s.dir === 'up')), ...shuffle(swiped.filter(s => s.dir === 'down'))]
+    : shuffle(swiped);
+  for (let j = 0; j < rlist.length; j++) {
+    const s = rlist[j];
+    const rating = await waitRating(s.src, `${record ? '' : '練習 '}${j + 1} / ${rlist.length}`);
+    if (record) {
+      rows.push({
+        participant, condition: cond,
+        up_means: map.up, down_means: map.down,
+        trial: s.trial, image: s.src.split('/').pop(),
+        swipe_dir: s.dir, swipe_meaning: s.meaning, swipe_rt_ms: s.rt,
+        rating_order: j + 1,
+        rating: rating.value, rating_label: rating.label, rating_rt_ms: rating.rt,
+        timestamp: new Date().toISOString(),
+      });
+      try { localStorage.setItem('ice_backup', JSON.stringify(rows)); } catch (e) {}
+    }
+  }
+}
+
+function showIntro(cond) {
+  return new Promise(resolve => {
+    const m = MAPPINGS[cond];
+    $('introTitle').textContent = '実験の説明';
+    $('introMap').innerHTML = `<div>↑ 上にスワイプ = ${m.up}</div><div>↓ 下にスワイプ = ${m.down}</div>`;
+    show('intro');
+    $('introBtn').onclick = resolve;
+  });
+}
+
+// ===================== CSV =====================
+function toCSV() {
+  if (!rows.length) return '';
+  const keys = Object.keys(rows[0]);
+  const esc = v => `"${String(v).replace(/"/g, '""')}"`;
+  return '\uFEFF' + [keys.join(','), ...rows.map(r => keys.map(k => esc(r[k])).join(','))].join('\n');
+}
+function downloadCSV() {
+  const blob = new Blob([toCSV()], { type: 'text/csv;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `ice_swipe_${participant}_${Date.now()}.csv`;
+  a.click();
+}
+// まだ送っていない行だけを送信(最後にまとめて送る)
+let sentCount = 0;
+async function sendData() {
+  if (!CONFIG.endpoint) return false;
+  const batch = rows.slice(sentCount);
+  if (!batch.length) return true;
+  try {
+    await fetch(CONFIG.endpoint, { method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(batch) });
+    sentCount += batch.length;
+    return true;
+  } catch (e) { return false; }
+}
+
+// ===================== メインフロー =====================
+$('startBtn').onclick = async () => {
+  participant = $('pid').value.trim();
+  if (!participant) { alert('IDを入力してください'); return; }
+  // 条件はURLで固定: ?cond=A(上=好き/下=嫌い) または ?cond=B(上=嫌い/下=好き)
+  const c = new URLSearchParams(location.search).get('cond');
+  if (c !== 'A' && c !== 'B') { alert('URLの末尾に ?cond=A または ?cond=B を付けて開いてください'); return; }
+  condition = c;
+
+  await showIntro(condition);
+  if (CONFIG.practiceImages.length) await runTrials(CONFIG.practiceImages, condition, false);
+  await runTrials(CONFIG.images, condition, true);
+
+  show('end');
+  const ok = await sendData();
+  $('endMsg').textContent = CONFIG.endpoint ? (ok ? 'データを送信しました。' : '送信に失敗しました。下のボタンでCSVを保存してください。') : '下のボタンでCSVを保存してください。';
+};
+$('dlBtn').onclick = downloadCSV;
+</script>
+</body>
+</html>
